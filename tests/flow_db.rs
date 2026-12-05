@@ -140,6 +140,10 @@ async fn invite_sign_in_wish_and_draw() {
         !page.contains("Grote Boek van de Sint"),
         "Anna reached the admin page"
     );
+    let (_, _, page) = send(&app, get("/admin/spel", Some(&anna))).await;
+    assert!(!page.contains("Koffiereis"), "Anna saw the game");
+    let (_, _, page) = send(&app, get("/admin/spel", Some(&sint))).await;
+    assert!(page.contains("Koffiereis"), "the Sint can't reach the game");
     let (_, _, page) = send(&app, post("/admin/draw", Some(&anna), "")).await;
     assert!(!page.contains("getrokken"), "Anna drew");
     assert!(!db::drawn(&pool).await.expect("read"));

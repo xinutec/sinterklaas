@@ -248,6 +248,10 @@ pub fn admin(people: &[Person], drawn: bool, notice: Option<&str>) -> String {
 <h2 class="section">De loting</h2>
 {draw}
 </section>
+<section>
+<h2 class="section">Het spel</h2>
+<p><a href="/admin/spel">De Koffiereis</a>: proefspelen en afdrukken.</p>
+</section>
 <div class="actions"><form method="post" action="/logout"><button type="submit" class="quiet">Uitloggen</button></form></div>"#
         ),
     )

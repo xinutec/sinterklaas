@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>De Koffiereis</title>
+<style>
+:root { --ink: #111; --mute: #555; --line: #111; --paper: #fff; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Georgia, 'Times New Roman', serif; color: var(--ink); background: #eee; }
+header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 16px; background: #fff; border-bottom: 2px solid var(--line); }
+header h1 { font-size: 20px; margin: 0 16px 0 0; }
+header button { font: inherit; padding: 6px 12px; border: 2px solid var(--line); background: #fff; border-radius: 6px; cursor: pointer; }
+header button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+main { padding: 16px; }
+.hidden { display: none !important; }
+button.act { font: inherit; padding: 8px 14px; margin: 4px 6px 4px 0; border: 2px solid var(--line); background: #fff; border-radius: 6px; cursor: pointer; }
+button.act:hover { background: #f2f2f2; }
+button.primary { background: var(--ink); color: #fff; }
+
+/* play */
+#play { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.3fr); gap: 16px; max-width: 1300px; margin: 0 auto; }
+@media (max-width: 800px) { #play { grid-template-columns: 1fr; } }
+.panel { background: #fff; border: 2px solid var(--line); border-radius: 8px; padding: 16px; }
+.step { color: var(--mute); font-size: 14px; }
+.reader { font-weight: bold; margin: 8px 0 4px; }
+.poem { white-space: pre-line; font-style: italic; font-size: 18px; line-height: 1.5; margin: 8px 0 12px; padding-left: 12px; border-left: 3px solid var(--line); }
+.todo { margin: 8px 0; }
+.log { font-size: 13px; color: var(--mute); max-height: 160px; overflow: auto; border-top: 1px solid #ccc; margin-top: 12px; padding-top: 8px; }
+.status { display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; margin-top: 8px; }
+.dice { font-size: 28px; letter-spacing: 4px; }
+table.players td { padding: 4px 8px; }
+select { font: inherit; padding: 4px; }
+.mapbox svg { width: 100%; height: auto; display: block; background: #fff; border: 2px solid var(--line); border-radius: 8px; }
+
+/* print */
+#print { max-width: 210mm; margin: 0 auto; }
+.sheet { background: #fff; width: 210mm; min-height: 297mm; padding: 12mm; margin: 0 auto 16px; box-shadow: 0 2px 8px rgba(0,0,0,.2); position: relative; }
+.sheet.landscape { width: 297mm; min-height: 210mm; }
+.sheet h2 { margin: 0 0 4mm; font-size: 20pt; }
+.sheet .sub { color: var(--mute); margin: 0 0 6mm; }
+.sheet svg.full, .sheet .mapwrap svg { display: block; width: 100%; height: auto; max-height: 160mm; margin: 0 auto; }
+.sheet.landscape { height: 210mm; overflow: hidden; }
+.sheet.flow { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.sheet:not(.landscape):not(.flow) { height: 297mm; overflow: hidden; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; }
+.card { border: 1px dashed #999; height: 58mm; padding: 5mm; display: flex; flex-direction: column; justify-content: space-between; }
+.card .k { font-size: 9pt; color: var(--mute); text-transform: uppercase; letter-spacing: 1px; }
+.card .t { font-size: 15pt; font-weight: bold; }
+.card .d { font-size: 11pt; }
+.card .f { font-size: 9pt; color: var(--mute); }
+.tokens { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; }
+.token { border: 1px dashed #999; height: 46mm; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 10pt; padding: 2mm; }
+.token svg { width: 30mm; height: 30mm; }
+.script p { margin: 0 0 3mm; }
+.script .who, .script .poem { break-inside: avoid; }
+.script .who { font-weight: bold; margin-top: 5mm; }
+.script .poem { font-size: 12pt; }
+.rules li { margin-bottom: 2mm; }
+@media print {
+  @page { size: A4; margin: 0; }
+  body { background: #fff; }
+  header, #play { display: none !important; }
+  #print { display: block !important; max-width: none; }
+  .sheet { box-shadow: none; margin: 0; page-break-after: always; break-after: page; }
+  .sheet.landscape { page: land; }
+  @page land { size: A4 landscape; }
+}
+</style>
+</head>
+<body>
+<header>
+<h1>De Koffiereis</h1>
+<button id="tab-play" aria-pressed="true">Spelen (proef)</button>
+<button id="tab-print" aria-pressed="false">Afdrukken</button>
+<button id="tab-names" aria-pressed="false">Namen</button>
+<button id="restart">Opnieuw beginnen</button>
+<button id="doprint" class="hidden">Afdrukken…</button>
+</header>
+<main>
+<section id="play">
+<div class="panel" id="scene"></div>
+<div class="mapbox" id="map"></div>
+</section>
+<section id="print" class="hidden"></section>
+<section id="names" class="hidden panel" style="max-width:640px;margin:0 auto"></section>
+</main>
+<script>
+"use strict";
+
+// ---- the family -------------------------------------------------------------
+
+const ELEMENTS = {
+  aarde: { name: "Aarde", gs: "Venus" },
+  vuur: { name: "Vuur", gs: "Mars" },
+  water: { name: "Water", gs: "Mercurius" },
+  wind: { name: "Wind", gs: "Jupiter" },
+};
+const TEAMS = {
+  decaf: { name: "Team Decaf", home: "Londen", people: ["{d1}", "{d2}", "{d3}"] },
+  caf: { name: "Team Caf", home: "Söllingen", people: ["{c1}", "{c2}", "{c3}"] },
+};
+// Who plays which part. The names are typed in on the Namen tab and kept in
+// this browser only: the repository is public and names nobody.
+const ROLES = [
+  ["d1", "Team Decaf: de barista (spelleider)"],
+  ["d2", "Team Decaf: krijgt het cadeau"],
+  ["d3", "Team Decaf"],
+  ["c1", "Team Caf"],
+  ["c2", "Team Caf: Piet 1"],
+  ["c3", "Team Caf: Piet 2"],
+  ["kind", "Het kind: de wind"],
+];
+const names = JSON.parse(localStorage.getItem("koffiereis-namen") || "{}");
+const fill = (str) => String(str).replace(/\{(d1|d2|d3|c1|c2|c3|kind)\}/g, (_, k) => names[k] || ROLES.find((r) => r[0] === k)[1].split(": ").pop());
+const teamOf = (p) => (TEAMS.decaf.people.includes(p) ? "decaf" : "caf");
+const other = (t) => (t === "decaf" ? "caf" : "decaf");
+
+// ---- places on the world map ------------------------------------------------
+
+const PLACES = {
+  urban: { name: "Urban Social, Londen", x: 120, y: 120 },
+  pancras: { name: "St Pancras", x: 170, y: 95 },
+  tunnel: { name: "Kanaaltunnel", x: 250, y: 220 },
+  parijs: { name: "Parijs", x: 330, y: 380 },
+  cafecombes: { name: "Les Cafécombes", x: 330, y: 470 },
+  straatsburg: { name: "Straatsburg", x: 640, y: 430 },
+  karlsruhe: { name: "Karlsruhe", x: 700, y: 330 },
+  sollingen: { name: "Söllingen", x: 760, y: 280 },
+};
+
+// ---- monsters and puzzles ---------------------------------------------------
+
+const FOES = {
+  schuimslang: { name: "De Schuimslang", kind: "monster", where: "tunnel", team: "decaf", any: ["vuur", "wind"],
+    how: "Vuur laat het schuim inzakken, Wind blaast het uit elkaar." },
+  lek: { name: "Het Lek", kind: "puzzel", where: "tunnel", team: "decaf", any: ["water", "aarde"],
+    how: "Water bevriest het lek (Frost), Aarde duwt er een rotsblok voor (Move)." },
+  waaierstad: { name: "De Waaierstad", kind: "puzzel", where: "karlsruhe", team: "caf", any: ["wind", "aarde"],
+    how: "Wind ruikt de koffie en wijst de straat, Aarde leest de oude straatstenen." },
+  klontjesreus: { name: "De Klontjesreus", kind: "monster", where: "straatsburg", team: "caf", any: ["water", "vuur"],
+    how: "Water lost hem op, Vuur maakt er karamel van." },
+  muur: { name: "De Muur van Zakken", kind: "puzzel", where: "cafecombes", team: "both", all: ["aarde", "wind"],
+    how: "Aarde schuift de zakken opzij en Wind blaast de stofwolk weg, tegelijk." },
+  rivier: { name: "De Koude Koffierivier", kind: "puzzel", where: "cafecombes", team: "both", all: ["water", "aarde"],
+    how: "Water bevriest de rivier tot ijsblokken (Frost), Aarde duwt ze tot een brug (Move)." },
+};
+
+// ---- surprise cards ----------------------------------------------------------
+
+const CARDS = [
+  { t: "Boos gezicht", d: "Trek allemaal je boze gezicht: de koffie is op!" },
+  { t: "Blij gezicht", d: "Trek allemaal je blije gezicht: er is nog één kopje!" },
+  { t: "Dom gezicht", d: "Trek allemaal je allerdomste gezicht." },
+  { t: "Frons", d: "Frons heel diep, alsof je nadenkt waar de Pieten zijn." },
+  { t: "Verbaasd", d: "Kijk heel verbaasd: wat, alles uitverkocht?" },
+  { t: "Slaperig", d: "Kijk heel slaperig: je hebt vandaag nog geen koffie gehad." },
+  { t: "Bolle wangen", d: "Blaas je wangen bol, als de Schuimslang." },
+  { t: "Ooievaar", d: "Sta op één been, als een ooievaar uit Straatsburg." },
+  { t: "Kampioen", d: "Sportpose: armen omhoog, je hebt gewonnen!" },
+  { t: "Tenen", d: "Raak allemaal je tenen aan." },
+  { t: "Rondje", d: "Draai een rondje, als de wind." },
+  { t: "{kind} is de baas", d: "{kind} doet iets voor, en het hele team doet het na." },
+];
+const CARD_RULE = "Doe het met je team. Vraag {kind} het na te doen: doet ze mee, dan krijgt je team een windveer.";
+
+// ---- the story, step by step --------------------------------------------------
+
+const STORY = [
+  { type: "rules" },
+  { type: "elements" },
+  { type: "poem", map: "sollingen", reader: "{c1}", title: "Söllingen, aan tafel",
+    poem: `In Söllingen, thuis, aan de grote tafel,
+drinkt Team Caf koffie met een speculaaswafel.
+Ze lachen en praten, de pot is nog vol,
+ze weten nog niets van het Pietengedol.` },
+  { type: "poem", map: "urban", reader: "{d1} (de barista)", title: "Urban Social, Londen",
+    poem: `Welkom, Team Decaf, in mijn zaak in Londen,
+maar koffie? Helaas, die is nergens te vonden!
+De Pieten zijn rijk, met hun zak vol met geld,
+ze kochten hier alles, ja alles, en snel.
+Ze dachten: wat aardig, dan helpen wij mee!
+Maar nu heeft hier niemand een kopje, o wee.
+Ze zijn naar Parijs, diep onder de grond,
+waar niemand ze zag en waar niemand ze vond.
+Wil jij ze gaan zoeken? Dan geef ik je raad:
+vier krachten heb je nodig, anders is het te laat.
+Aarde en Vuur en Water en Wind,
+alleen als je alle vier bij elkaar vindt.
+Maar jullie zijn drie, en dat is te klein,
+dus roep de familie, die moet erbij zijn!` },
+  { type: "whisper", from: "decaf", to: "caf", words: "Kom helpen!",
+    say: "Team Decaf fluistert in {kind}s oor. {kind} is de wind: ze vliegt naar Team Caf en zegt het hardop." },
+  { type: "poem", map: "sollingen", reader: "{c2}", title: "Een bericht op de wind",
+    poem: `Hoor je dat? De wind waait een bericht naar ons toe:
+in Londen geen koffie! Nou, weet je wat ik doe?
+We pakken onze jas en we pakken de trein,
+in Parijs zullen wij bij de anderen zijn!` },
+  { type: "travel", team: "decaf", from: "urban", to: "pancras",
+    poem: `Naar St Pancras, de Eurostar in,
+op weg naar Parijs: dat is pas een begin!` },
+  { type: "travel", team: "caf", from: "sollingen", to: "karlsruhe",
+    poem: `De S-Bahn rijdt van Söllingen naar Karlsruhe toe,
+Team Caf heeft koffie gehad, en is nog lang niet moe!` },
+  { type: "travel", team: "decaf", from: "pancras", to: "tunnel", noCard: true,
+    poem: `De trein rijdt de tunnel in, onder de zee,
+en dan, met een schok... stopt hij. O wee!` },
+  { type: "foe", foe: "schuimslang", reader: "{d3}",
+    poem: `Midden in de tunnel staat de trein opeens stil,
+een slang van melkschuim, die niemand door wil.
+Hij sist en hij blaast, en hij kronkelt en kruipt:
+wie Vuur heeft of Wind, die zorgt dat hij druipt!` },
+  { type: "foe", foe: "waaierstad", reader: "{c3}",
+    poem: `Karlsruhe is een waaier, met straten als stralen,
+maar de bordjes zijn weg, je kunt zo verdwalen!
+Met Wind ruik je de koffie, die wijst je de baan,
+met Aarde lees je de stenen: daar moet je heen gaan.` },
+  { type: "foe", foe: "lek", reader: "{d2}",
+    poem: `Hoor je dat druppen? Het dak van de tunnel
+lekt koude koffie, eerst zacht en dan snel.
+Met Water bevries je het lek tot ijs,
+met Aarde zet je er een rotsblok voor, heel wijs.` },
+  { type: "travel", team: "caf", from: "karlsruhe", to: "straatsburg",
+    poem: `In Straatsburg is kerstmarkt, met lichtjes en kramen,
+Team Caf stapt uit: wat zal daar nu komen?` },
+  { type: "foe", foe: "klontjesreus", reader: "{c1}",
+    poem: `Op de kerstmarkt, tussen kraampje en kraam,
+stampt een reus van suikerklontjes: Klontjesreus is zijn naam.
+Met Water lost hij op, tot een plasje heel zoet,
+met Vuur wordt hij karamel: weg is zijn moed!` },
+  { type: "travel", team: "decaf", from: "tunnel", to: "parijs",
+    poem: `Uit de tunnel, het licht in, de velden voorbij,
+Parijs komt eraan, en Team Decaf is blij!` },
+  { type: "travel", team: "caf", from: "straatsburg", to: "parijs",
+    poem: `Met de TGV, driehonderd per uur,
+naar Parijs: dat is pas een avontuur!` },
+  { type: "poem", map: "parijs", reader: "{d3}", title: "Samen in Parijs",
+    poem: `In Parijs, bij de Seine, daar vinden ze elkaar,
+Team Caf en Team Decaf, de familie is daar!
+Aarde, Vuur, Water en Wind: allemaal hier,
+dus naar de Cafécombes, met moed en plezier!` },
+  { type: "travel", team: "both", from: "parijs", to: "cafecombes",
+    poem: `Een oude trap, diep onder de straat,
+waar de geur van koffie je nooit meer verlaat.` },
+  { type: "foe", foe: "muur", reader: "{d2}",
+    poem: `Een muur van koffiezakken, tot aan het plafond,
+de Pieten stapelden ze, rondom en rond.
+Aarde schuift de zakken opzij, één voor één,
+Wind blaast het stof weg: en hup, erdoorheen!` },
+  { type: "foe", foe: "rivier", reader: "{c1}",
+    poem: `Een rivier van koude koffie, zwart en breed,
+waarvan niemand de overkant weet.
+Water bevriest hem tot blokken van ijs,
+Aarde duwt ze op een rij: klaar is de reis!` },
+  { type: "pieten" },
+  { type: "ontvanger" },
+  { type: "travel", team: "both", from: "cafecombes", to: "urban",
+    poem: `Met alle zakken de Eurostar weer in,
+naar Londen terug, met een glimlach erin.` },
+  { type: "end" },
+];
+
+const PIETEN_1 = [
+  ["Piet 1 ({c2})", "Hé, wie zijn jullie? Wat doen jullie hier?\nWij zitten hier fijn, met de koffie, vol plezier!"],
+  ["Piet 2 ({c3})", "Wij kochten het allemaal, met ons Pietengeld,\nwant koffie maakt blij, dat werd ons verteld!"],
+  ["Piet 1 ({c2})", "Wij dachten: wat goed, dan is alles bewaard!"],
+  ["Piet 2 ({c3})", "Maar waarom kijken jullie dan zo bedroefd en vervaard?"],
+];
+const FACES = "De Pieten snappen het niet. Laat ze zien hoe de wereld kijkt zonder koffie: iedereen trekt tegelijk het gezicht van iemand die 's ochtends geen koffie heeft.";
+const PIETEN_2 = [
+  ["Piet 1 ({c2})", "O jee, o jee, nu zien wij het pas:"],
+  ["Piet 2 ({c3})", "wij namen te veel, veel meer dan er nodig was."],
+];
+const RECEIVER_POEM = [
+  ["Lieve Pieten, jullie bedoelden het", "goed"],
+  ["maar delen is wat een mens echt", "moet"],
+  ["Koffie is lekker, voor jou en voor", "mij"],
+  ["een kopje voor iedereen maakt iedereen", "blij"],
+  ["Geef de zakjes terug, en kom met ons", "mee"],
+  ["dan drinken we samen een kopje, of", "twee"],
+];
+const PIETEN_3 = [
+  ["Piet 2 ({c3})", "Hier zijn ze, de zakken, neem ze maar mee,\nen zeg tegen de barista: sorry, van ons twee!"],
+];
+const END_POEM = `Daar zijn jullie weer, met de zakken, hoera,
+mijn winkel gaat open, de koffie is daar!
+Voor jullie moed, en de reis door de grond:
+twee pakjes voor {d2}, de lekkerste in het rond!`;
+
+// ---- drawing (black and white) --------------------------------------------------
+
+const S = (s) => s; // a marker: the string is SVG
+const icons = {
+  aarde: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 20})"><path d="M-16 12 L-4 -10 L2 0 L7 -6 L16 12 Z" fill="#fff" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/><path d="M-4 -10 L-1 -4 L-6 -3" fill="none" stroke="#111" stroke-width="1.5"/></g>`),
+  vuur: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 20})"><path d="M0 16 C-12 16 -14 4 -8 -4 C-6 2 -2 2 -2 -2 C-2 -10 4 -14 4 -18 C10 -10 14 -2 12 6 C10 13 6 16 0 16 Z" fill="#fff" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/><path d="M0 14 C-5 14 -6 8 -2 4 C0 8 4 6 3 2 C7 6 6 14 0 14 Z" fill="#111"/></g>`),
+  water: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 20})"><path d="M0 -17 C6 -8 12 -2 12 6 C12 13 6 17 0 17 C-6 17 -12 13 -12 6 C-12 -2 -6 -8 0 -17 Z" fill="#fff" stroke="#111" stroke-width="2.5"/><path d="M-6 6 C-6 10 -3 12 0 12" fill="none" stroke="#111" stroke-width="2"/></g>`),
+  wind: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 20})" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round"><path d="M-16 -6 L6 -6 C12 -6 12 -14 6 -14 C3 -14 2 -11 2 -10"/><path d="M-16 2 L10 2 C17 2 17 12 10 12 C6 12 5 9 5 8"/><path d="M-12 9 L-2 9"/></g>`),
+  bag: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 20})"><path d="M-11 -12 L11 -12 L13 16 L-13 16 Z" fill="#fff" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/><path d="M-11 -12 L-8 -17 L8 -17 L11 -12" fill="#fff" stroke="#111" stroke-width="2"/><ellipse cx="0" cy="3" rx="4" ry="6" fill="none" stroke="#111" stroke-width="2"/><path d="M0 -3 C-2 1 2 5 0 9" fill="none" stroke="#111" stroke-width="1.5"/></g>`),
+  feather: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 20})" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round"><path d="M-12 16 C-4 4 4 -8 14 -16"/><path d="M14 -16 C4 -16 -6 -8 -8 8 C2 6 10 -2 14 -16 Z" fill="#fff"/><path d="M-2 -2 L4 -4 M-5 4 L1 2"/></g>`),
+  schuimslang: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 30})">${[-22, -12, -2, 8].map((cx, i) => `<circle cx="${cx}" cy="${i % 2 ? 6 : 10}" r="${7 + i}" fill="#fff" stroke="#111" stroke-width="2.2"/>`).join("")}<circle cx="18" cy="-2" r="12" fill="#fff" stroke="#111" stroke-width="2.5"/><circle cx="14" cy="-5" r="2.5" fill="#111"/><circle cx="22" cy="-5" r="2.5" fill="#111"/><path d="M16 4 Q18 7 20 4" fill="none" stroke="#111" stroke-width="2"/><path d="M28 2 L34 0 M28 2 L34 5" stroke="#111" stroke-width="2"/></g>`),
+  lek: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 30})" stroke="#111" stroke-width="2.2" fill="#fff"><path d="M-28 -18 Q0 -30 28 -18" fill="none"/><path d="M-6 -20 L-2 -12 L-8 -8 L-1 -2" fill="none"/>${[[-1, 6], [4, 16], [-4, 24]].map(([cx, cy]) => `<path d="M${cx} ${cy - 6} C${cx + 3} ${cy - 2} ${cx + 4} ${cy} ${cx + 4} ${cy + 2} C${cx + 4} ${cy + 5} ${cx - 4} ${cy + 5} ${cx - 4} ${cy + 2} C${cx - 4} ${cy} ${cx - 3} ${cy - 2} ${cx} ${cy - 6} Z"/>`).join("")}</g>`),
+  waaierstad: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 30})" stroke="#111" stroke-width="2" fill="none">${Array.from({ length: 9 }, (_, i) => { const a = Math.PI * (0.1 + 0.8 * i / 8); return `<path d="M0 -14 L${(-Math.cos(a) * 32).toFixed(1)} ${(Math.sin(a) * 32 - 14).toFixed(1)}"/>`; }).join("")}<rect x="-10" y="-24" width="20" height="10" fill="#fff" stroke-width="2.5"/><path d="M-10 -24 L0 -30 L10 -24" stroke-width="2.5"/><rect x="-24" y="20" width="10" height="6" fill="#fff" transform="rotate(-20 -19 23)"/><rect x="14" y="16" width="10" height="6" fill="#fff" transform="rotate(25 19 19)"/></g>`),
+  klontjesreus: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 30})" stroke="#111" stroke-width="2.2" fill="#fff"><rect x="-10" y="-30" width="20" height="18"/><rect x="-16" y="-12" width="16" height="16"/><rect x="0" y="-12" width="16" height="16"/><rect x="-26" y="-12" width="10" height="10"/><rect x="16" y="-12" width="10" height="10"/><rect x="-14" y="4" width="12" height="20"/><rect x="2" y="4" width="12" height="20"/><circle cx="-4" cy="-22" r="2" fill="#111"/><circle cx="4" cy="-22" r="2" fill="#111"/><path d="M-5 -16 L5 -16" /></g>`),
+  muur: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 30})">${[[-18, 14], [0, 14], [18, 14], [-9, -6], [9, -6], [0, -26]].map(([bx, by]) => icons.bag(bx, by, 10)).join("")}</g>`),
+  rivier: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 30})" stroke="#111" stroke-width="2.2" fill="none"><path d="M-30 -14 Q-15 -22 0 -14 T30 -14"/><path d="M-30 0 Q-15 -8 0 0 T30 0" /><path d="M-30 14 Q-15 6 0 14 T30 14"/><path d="M-30 -24 L30 -24 M-30 24 L30 24" stroke-width="3"/></g>`),
+  piet: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 30})" stroke="#111" stroke-width="2.2" fill="#fff"><path d="M-16 -16 Q0 -34 16 -16 Z"/><path d="M10 -26 Q22 -36 26 -22" fill="none"/><circle cx="0" cy="-6" r="11"/><circle cx="-4" cy="-8" r="1.6" fill="#111"/><circle cx="4" cy="-8" r="1.6" fill="#111"/><path d="M-4 -1 Q0 3 4 -1" fill="none"/><path d="M-8 4 L-6 8 L-2 5 L0 9 L2 5 L6 8 L8 4" fill="none"/><path d="M-14 30 L-12 8 L12 8 L14 30 Z"/><path d="M-12 14 L-22 24 M12 14 L22 24" fill="none"/></g>`),
+  trein: (x, y, r) => S(`<g transform="translate(${x},${y}) scale(${r / 30})" stroke="#111" stroke-width="2.2" fill="#fff"><path d="M-26 10 L-26 -10 Q-26 -16 -18 -16 L14 -16 Q28 -16 28 4 L28 10 Z"/><rect x="-20" y="-11" width="9" height="8"/><rect x="-7" y="-11" width="9" height="8"/><path d="M8 -11 L18 -11 Q24 -11 24 -3 L8 -3 Z"/><circle cx="-16" cy="12" r="4"/><circle cx="16" cy="12" r="4"/><path d="M-30 16 L32 16" fill="none"/></g>`),
+};
+
+function worldMap(state) {
+  const P = PLACES;
+  const road = (a, b, dash) => `<path d="M${P[a].x} ${P[a].y} L${P[b].x} ${P[b].y}" stroke="#111" stroke-width="3" fill="none" ${dash ? 'stroke-dasharray="10 7"' : ""}/>`;
+  let s = `<svg viewBox="0 0 860 600" xmlns="http://www.w3.org/2000/svg" font-family="Georgia, serif">`;
+  // sea and coast, drawn as waves
+  s += `<path d="M40 175 C120 165 200 200 300 190 C380 182 420 150 480 120" stroke="#111" stroke-width="2" fill="none"/>`;
+  s += `<path d="M30 250 C110 245 190 265 280 250 C360 238 420 200 470 170" stroke="#111" stroke-width="2" fill="none"/>`;
+  for (let i = 0; i < 7; i++) s += `<path d="M${70 + i * 55} ${214 - i * 3} q8 -6 16 0 q8 6 16 0" stroke="#111" stroke-width="1.4" fill="none"/>`;
+  s += `<text x="80" y="205" font-size="15" font-style="italic">de Melkzee</text>`;
+  // the Rhine
+  s += `<path d="M600 140 C610 220 620 300 660 380 C690 440 680 500 700 540" stroke="#111" stroke-width="2" fill="none" stroke-dasharray="2 5"/>`;
+  s += `<text x="560" y="250" font-size="14" font-style="italic" transform="rotate(75 560 250)">de Rijn</text>`;
+  // roads
+  s += road("urban", "pancras") + road("pancras", "tunnel", true) + road("tunnel", "parijs", true);
+  s += road("sollingen", "karlsruhe") + road("karlsruhe", "straatsburg") + road("straatsburg", "parijs");
+  s += road("parijs", "cafecombes", true);
+  for (const [k, p] of Object.entries(P)) {
+    const big = ["urban", "parijs", "sollingen", "cafecombes"].includes(k);
+    s += `<circle cx="${p.x}" cy="${p.y}" r="${big ? 12 : 9}" fill="#fff" stroke="#111" stroke-width="3"/>`;
+    const dx = k === "sollingen" ? 0 : k === "karlsruhe" ? 18 : k === "straatsburg" ? -16 : 16;
+    const dy = k === "sollingen" ? -22 : k === "straatsburg" ? 28 : 5;
+    const anchor = k === "straatsburg" ? "end" : k === "sollingen" ? "middle" : "start";
+    s += `<text x="${p.x + dx}" y="${p.y + dy}" font-size="17" font-weight="${big ? "bold" : "normal"}" text-anchor="${anchor}">${p.name}</text>`;
+  }
+  // monsters and puzzles still on the map
+  for (const [id, f] of Object.entries(FOES)) {
+    if (state && state.beaten[id]) continue;
+    const p = P[f.where];
+    const off = { schuimslang: [-40, 40], lek: [40, 30], waaierstad: [-58, -8], klontjesreus: [-30, 50], muur: [-75, 0], rivier: [-40, 62] }[id];
+    s += `<circle cx="${p.x + off[0]}" cy="${p.y + off[1]}" r="24" fill="#fff" stroke="#111" stroke-width="1.5" stroke-dasharray="3 3"/>` + icons[id](p.x + off[0], p.y + off[1], 18);
+  }
+  if (state) {
+    const [dx, cx] = [state.pos.decaf, state.pos.caf];
+    if (dx === cx) {
+      s += teamPawn(P[dx], "Familie", 0);
+    } else {
+      s += teamPawn(P[dx], "Decaf", -1) + teamPawn(P[cx], "Caf", 1);
+    }
+  }
+  s += `<text x="20" y="588" font-size="13" fill="#555">Rondjes met een stippellijn: monsters en puzzels. Ze gaan van de kaart als ze verslagen of opgelost zijn.</text>`;
+  return s + `</svg>`;
+}
+function teamPawn(p, label, side) {
+  const x = p.x + side * 30, y = p === PLACES.sollingen ? p.y + 40 : p.y - 42;
+  return `<g><rect x="${x - 34}" y="${y - 14}" width="68" height="26" rx="13" fill="#111"/><text x="${x}" y="${y + 4}" font-size="14" fill="#fff" text-anchor="middle">${label}</text></g>`;
+}
+
+// ---- state ------------------------------------------------------------------------
+
+let st;
+function fresh() {
+  return {
+    i: 0,
+    elements: Object.fromEntries([...TEAMS.decaf.people, ...TEAMS.caf.people].map((p) => [p, ""])),
+    pos: { decaf: "urban", caf: "sollingen" },
+    beaten: {},
+    feathers: { decaf: 0, caf: 0 },
+    deck: shuffle(CARDS.map((_, i) => i)),
+    log: [],
+    sub: {},
+  };
+}
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const roll = () => [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
+const DIE = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+const dodges = (a, b) => [2, 3, 12].includes(a + b);
+function log(s) { st.log.unshift(s); }
+function next() { st.i++; st.sub = {}; draw(); }
+const who = (team) => (team === "both" ? [...TEAMS.decaf.people, ...TEAMS.caf.people] : TEAMS[team].people);
+const holders = (team, el) => who(team).filter((p) => st.elements[p] === el);
+const elName = (e) => ELEMENTS[e].name;
+
+// ---- one scene at a time -------------------------------------------------------------
+
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "on") e.addEventListener("click", v); else if (k === "html") e.innerHTML = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids) e.append(typeof k === "string" ? fill(k) : k);
+  return e;
+}
+const btn = (label, on, primary) => h("button", { class: "act" + (primary ? " primary" : ""), on }, label);
+const poemEl = (text) => h("div", { class: "poem" }, text);
+
+function draw() {
+  const s = STORY[st.i];
+  const box = $("scene");
+  box.replaceChildren();
+  box.append(h("div", { class: "step" }, `Stap ${st.i + 1} van ${STORY.length}`));
+  SCENES[s.type](s, box);
+  box.append(h("div", { class: "status" },
+    `Windveren: Decaf ${st.feathers.decaf}, Caf ${st.feathers.caf}`,
+    ` · Verslagen: ${Object.keys(st.beaten).length} van ${Object.keys(FOES).length}`));
+  box.append(h("div", { class: "log" }, ...st.log.map((l) => h("div", {}, l))));
+  $("map").innerHTML = worldMap(st);
+  document.querySelectorAll("#scene .poem").forEach((e) => { e.textContent = fill(e.textContent); });
+}
+
+const SCENES = {
+  rules(s, box) {
+    box.append(h("h2", {}, "De Koffiereis"));
+    box.append(rulesList());
+    box.append(btn("Beginnen", next, true));
+  },
+  elements(s, box) {
+    box.append(h("h2", {}, "Kies je kracht"));
+    box.append(h("p", {}, "Iedereen kiest zelf een kracht. Samen moeten alle vier de krachten erbij zijn (dus hooguit twee mensen per kracht)."));
+    const tbl = h("table", { class: "players" });
+    for (const t of ["decaf", "caf"]) {
+      tbl.append(h("tr", {}, h("td", { colspan: "2" }, h("b", {}, `${TEAMS[t].name} (${TEAMS[t].home})`))));
+      for (const p of TEAMS[t].people) {
+        const sel = h("select", {});
+        sel.append(h("option", { value: "" }, "kies…"));
+        for (const [k, e] of Object.entries(ELEMENTS)) {
+          const o = h("option", { value: k }, `${e.name} (${e.gs})`);
+          if (st.elements[p] === k) o.selected = true;
+          sel.append(o);
+        }
+        sel.addEventListener("change", () => { st.elements[p] = sel.value; draw(); });
+        tbl.append(h("tr", {}, h("td", {}, p), h("td", {}, sel)));
+      }
+    }
+    box.append(tbl);
+    box.append(h("p", {}, "{kind} is de wind zelf: zij brengt berichten tussen de teams."));
+    const chosen = Object.values(st.elements);
+    const missing = Object.keys(ELEMENTS).filter((e) => !chosen.includes(e));
+    const counts = Object.keys(ELEMENTS).map((e) => chosen.filter((c) => c === e).length);
+    if (chosen.includes("")) box.append(h("p", {}, "Nog niet iedereen heeft gekozen."));
+    else if (missing.length) box.append(h("p", {}, `Nog niemand heeft: ${missing.map(elName).join(", ")}. Officieel moeten ze alle vier erbij zijn.`));
+    else if (counts.some((c) => c > 2)) box.append(h("p", {}, "Officieel hooguit twee per kracht, maar het mag."));
+    box.append(btn("Willekeurig (voor de proef)", () => {
+      const pool = shuffle(["aarde", "vuur", "water", "wind", ...shuffle(["aarde", "vuur", "water", "wind"]).slice(0, 2)]);
+      Object.keys(st.elements).forEach((p, i) => { st.elements[p] = pool[i]; });
+      draw();
+    }));
+    if (!chosen.includes("")) box.append(btn("Verder", () => { log("Krachten: " + Object.entries(st.elements).map(([p, e]) => `${p} ${elName(e)}`).join(", ")); next(); }, true));
+  },
+  poem(s, box) {
+    box.append(h("h2", {}, s.title));
+    box.append(h("div", { class: "reader" }, `Leest voor: ${s.reader}`));
+    box.append(poemEl(s.poem));
+    box.append(btn("Verder", next, true));
+  },
+  whisper(s, box) {
+    box.append(h("h2", {}, "De wind brengt een bericht"));
+    box.append(h("p", {}, s.say));
+    box.append(h("p", {}, h("b", {}, `Fluister: “${s.words}”`)));
+    box.append(btn("{kind} heeft het gezegd", () => { log(`{kind} bracht “${s.words}” naar ${TEAMS[s.to].name}.`); next(); }, true));
+    box.append(btn("{kind} wil niet: iemand zegt het zelf", () => { log(`“${s.words}” kwam toch aan.`); next(); }));
+  },
+  travel(s, box) {
+    const teams = s.team === "both" ? ["decaf", "caf"] : [s.team];
+    const name = s.team === "both" ? "De hele familie" : TEAMS[s.team].name;
+    box.append(h("h2", {}, `${name} reist: ${PLACES[s.from].name} → ${PLACES[s.to].name}`));
+    box.append(poemEl(s.poem));
+    const go = () => { teams.forEach((t) => { st.pos[t] = s.to; }); next(); };
+    if (s.noCard) { box.append(btn("Verder", go, true)); return; }
+    if (st.sub.card === undefined) {
+      box.append(btn("Trek een verrassingskaart", () => {
+        if (!st.deck.length) st.deck = shuffle(CARDS.map((_, i) => i));
+        st.sub.card = st.deck.pop(); draw();
+      }, true));
+      return;
+    }
+    const c = CARDS[st.sub.card];
+    box.append(h("div", { class: "panel" }, h("b", {}, c.t), h("p", {}, c.d), h("p", { class: "step" }, CARD_RULE)));
+    const gain = teams[teams.length === 2 ? Math.floor(Math.random() * 2) : 0];
+    box.append(btn("{kind} deed het na: windveer!", () => {
+      st.feathers[gain]++; log(`${c.t}: {kind} deed mee, ${TEAMS[gain].name} krijgt een windveer.`); go();
+    }, true));
+    box.append(btn("{kind} deed niet mee", () => { log(`${c.t}: gedaan.`); go(); }));
+  },
+  foe(s, box) {
+    const f = FOES[s.foe];
+    const team = f.team;
+    box.append(h("h2", {}, `${f.name} (${f.kind})`));
+    box.append(h("div", { class: "reader" }, `Leest voor: ${s.reader}`));
+    box.append(poemEl(s.poem));
+    box.append(h("p", {}, f.how));
+    const sub = st.sub;
+    const win = (how) => { st.beaten[s.foe] = true; log(`${f.name}: ${how}`); sub.done = how; draw(); };
+    if (sub.done) {
+      box.append(h("p", {}, h("b", {}, f.kind === "monster" ? "Verslagen!" : "Opgelost!"), ` Haal het plaatje van de kaart${anoukDoes("haalt het plaatje weg")}.`));
+      box.append(btn("Verder", next, true));
+      return;
+    }
+    if (f.all) {
+      // two powers together, one from each team where it can be
+      const pick = f.all.map((el) => {
+        const d = holders("decaf", el), c = holders("caf", el);
+        return { el, d, c };
+      });
+      const label = pick.map(({ el, d, c }) => `${elName(el)}: ${[...d, ...c].join(", ") || "niemand"}`).join(" · ");
+      box.append(h("p", {}, `Nodig: ${f.all.map(elName).join(" én ")}, tegelijk. Het mooiste: één uit elk team. ${label}`));
+      const ok = pick.every(({ d, c }) => d.length + c.length > 0);
+      if (ok) box.append(btn(`${f.all.map(elName).join(" + ")}: samen!`, () => win("samen opgelost."), true));
+      else box.append(btn("Niemand heeft deze kracht: {kind} de wind helpt", () => win("{kind} de wind hielp mee."), true));
+      return;
+    }
+    const mine = f.any.flatMap((el) => holders(team, el).map((p) => [p, el]));
+    const theirs = f.any.flatMap((el) => holders(other(team), el).map((p) => [p, el]));
+    if (sub.roll) {
+      const [a, b] = sub.roll;
+      box.append(h("p", { class: "dice" }, DIE[a] + DIE[b]));
+      if (dodges(a, b)) {
+        box.append(h("p", {}, h("b", {}, `${a + b}: het monster ontwijkt!`)));
+        if (st.feathers[team] > 0) box.append(btn("Windveer inleveren: het werkt toch", () => { st.feathers[team]--; win(`ontweek, maar een windveer hielp (${sub.by}).`); }, true));
+        box.append(btn("Nog een keer", () => { sub.roll = roll(); draw(); }));
+      } else {
+        win(`${sub.by} won (worp ${a + b}).`);
+      }
+      return;
+    }
+    const attempt = (p, el, via) => {
+      sub.by = `${p} met ${elName(el)}${via ? " (via {kind} de wind)" : ""}`;
+      if (f.kind === "monster") { sub.roll = roll(); draw(); } else win(`${sub.by}.`);
+    };
+    if (mine.length) {
+      box.append(h("p", {}, `Wie mag het doen: ${mine.map(([p, el]) => `${p} (${elName(el)})`).join(", ")}.${f.kind === "monster" ? " Gooi twee dobbelstenen: bij 2, 3 of 12 ontwijkt het monster." : ""}`));
+      for (const [p, el] of mine) box.append(btn(`${p}: ${elName(el)}`, () => attempt(p, el, false), true));
+    } else {
+      box.append(h("p", {}, `${TEAMS[team].name} heeft geen ${f.any.map(elName).join(" of ")}. Fluister het naar {kind}: de wind brengt de vraag naar ${TEAMS[other(team)].name}, en wie daar de kracht heeft doet een pose. {kind} brengt de kracht terug.`));
+      for (const [p, el] of theirs) box.append(btn(`${p} stuurt ${elName(el)} met de wind`, () => attempt(p, el, true), true));
+    }
+  },
+  pieten(s, box) {
+    box.append(h("h2", {}, "De Pieten in Les Cafécombes"));
+    const sub = st.sub;
+    if (!sub.faces) {
+      box.append(h("p", {}, "Op een berg koffiezakken zitten twee Pieten."));
+      for (const [r, t] of PIETEN_1) box.append(h("div", { class: "reader" }, r), poemEl(t));
+      box.append(h("p", {}, h("b", {}, FACES)));
+      box.append(btn("Iedereen heeft zijn gezicht getrokken", () => { sub.faces = true; draw(); }, true));
+      return;
+    }
+    for (const [r, t] of PIETEN_2) box.append(h("div", { class: "reader" }, r), poemEl(t));
+    box.append(btn("Verder", next, true));
+  },
+  ontvanger(s, box) {
+    box.append(h("h2", {}, "{d2} spreekt de Pieten toe"));
+    box.append(h("p", {}, "{d2} leest voor. Bij elke stip roept de familie samen het rijmwoord."));
+    const shown = st.sub.shown || 0;
+    box.append(poemEl(RECEIVER_POEM.map(([l, w], i) => `${l} ${i < shown ? w.toUpperCase() : "…"}${i % 2 ? "!" : ","}`).join("\n")));
+    if (shown < RECEIVER_POEM.length) {
+      box.append(btn("De familie roept het woord", () => { st.sub.shown = shown + 1; draw(); }, true));
+      return;
+    }
+    for (const [r, t] of PIETEN_3) box.append(h("div", { class: "reader" }, r), poemEl(t));
+    box.append(h("p", {}, `De Pieten geven de zakken terug: leg de zakjes-plaatjes bij de familie${anoukDoes("deelt ze uit")}.`));
+    box.append(btn("Verder", next, true));
+  },
+  end(s, box) {
+    box.append(h("h2", {}, "Urban Social, Londen"));
+    box.append(h("div", { class: "reader" }, "Leest voor: {d1} (de barista)"));
+    box.append(poemEl(END_POEM));
+    box.append(h("p", {}, h("b", {}, "De barista geeft de twee echte pakjes. {d2}, maak ze open!")));
+    box.append(h("p", { class: "step" }, "Einde. Team Caf en Team Decaf: kijk eens wat er in de pakjes zit."));
+  },
+};
+const anoukDoes = (what) => ` (als {kind} zin heeft, ${what})`;
+
+function rulesList() {
+  return h("ol", { class: "rules" },
+    h("li", {}, "Twee teams: Team Decaf ({d1}, {d2}, {d3}) begint in Londen, Team Caf ({c1}, {c2}, {c3}) zit in Söllingen aan de koffie."),
+    h("li", {}, "Iedereen kiest een kracht: Aarde, Vuur, Water of Wind. Alle vier moeten erbij zijn."),
+    h("li", {}, "{kind} is de wind zelf. Wat het ene team fluistert, brengt zij naar het andere team. Wil ze even niet, dan zegt iemand het zelf."),
+    h("li", {}, "Monsters en puzzels liggen op vaste plekken op de kaart. Wie de goede kracht heeft, mag het doen. Een puzzel lukt meteen; bij een monster gooi je twee dobbelstenen: bij 2, 3 of 12 ontwijkt het monster en probeer je opnieuw."),
+    h("li", {}, "Heeft je team de goede kracht niet? Fluister het naar {kind}: wie in het andere team de kracht heeft, doet een pose en de wind brengt de kracht."),
+    h("li", {}, "Bij elke reis trek je een verrassingskaart: een gezicht of een beweging. Doet {kind} het na, dan krijg je een windveer. Een windveer maakt dat een ontwijkend monster toch geraakt wordt."),
+    h("li", {}, "In Parijs komen de teams samen, en samen gaan ze naar de Pieten in Les Cafécombes."),
+  );
+}
+
+// ---- print sheets -----------------------------------------------------------------------
+
+function sheet(title, sub, inner, landscape, flow) {
+  return `<div class="sheet${landscape ? " landscape" : ""}${flow ? " flow" : ""}"><h2>${title}</h2>${sub ? `<p class="sub">${sub}</p>` : ""}${inner}</div>`;
+}
+function tunnelMap() {
+  let s = `<svg class="full" viewBox="0 0 900 420" xmlns="http://www.w3.org/2000/svg" font-family="Georgia, serif">`;
+  for (let i = 0; i < 10; i++) s += `<path d="M${30 + i * 85} 40 q20 -12 40 0 q20 12 40 0" stroke="#111" stroke-width="1.6" fill="none"/>`;
+  s += `<text x="40" y="85" font-size="20" font-style="italic">de Melkzee, boven je hoofd</text>`;
+  s += `<path d="M20 170 Q450 120 880 170 L880 330 Q450 280 20 330 Z" fill="#fff" stroke="#111" stroke-width="4"/>`;
+  s += `<path d="M20 290 Q450 245 880 290" stroke="#111" stroke-width="2" stroke-dasharray="14 8" fill="none"/>`;
+  s += `<text x="30" y="380" font-size="20">Folkestone</text><text x="870" y="380" font-size="20" text-anchor="end">Calais → Parijs</text>`;
+  s += slot(300, 220, "Plek: De Schuimslang") + slot(620, 220, "Plek: Het Lek");
+  s += icons.trein(110, 240, 40);
+  return s + `</svg>`;
+}
+function sollingenMap() {
+  let s = `<svg class="full" viewBox="0 0 900 600" xmlns="http://www.w3.org/2000/svg" font-family="Georgia, serif">`;
+  // Karlsruhe fan
+  s += `<text x="40" y="40" font-size="24" font-weight="bold">Karlsruhe, de Waaierstad</text>`;
+  const cx = 230, cy = 90;
+  for (let i = 0; i < 13; i++) { const a = Math.PI * (0.08 + 0.84 * i / 12); s += `<path d="M${cx} ${cy} L${cx - Math.cos(a) * 200} ${cy + Math.sin(a) * 200}" stroke="#111" stroke-width="2"/>`; }
+  s += `<rect x="${cx - 40}" y="${cy - 25}" width="80" height="30" fill="#fff" stroke="#111" stroke-width="3"/><text x="${cx}" y="${cy - 3}" font-size="14" text-anchor="middle">Slot</text>`;
+  s += `<path d="M${cx - 210} 310 Q${cx} 330 ${cx + 210} 310" stroke="#111" stroke-width="3" fill="none"/>`;
+  s += slot(cx, 220, "Plek: De Waaierstad");
+  s += `<text x="40" y="360" font-size="16">Welke straat gaat naar het station?</text>`;
+  // Strasbourg market
+  s += `<text x="500" y="40" font-size="24" font-weight="bold">Straatsburg, de kerstmarkt</text>`;
+  for (let i = 0; i < 4; i++) {
+    const x = 500 + (i % 2) * 190, y = 80 + Math.floor(i / 2) * 140;
+    s += `<path d="M${x} ${y + 40} L${x + 70} ${y} L${x + 140} ${y + 40} Z" fill="#fff" stroke="#111" stroke-width="2.5"/><rect x="${x + 10}" y="${y + 40}" width="120" height="60" fill="#fff" stroke="#111" stroke-width="2.5"/>`;
+    for (let j = 0; j < 4; j++) s += `<circle cx="${x + 25 + j * 30}" cy="${y + 52}" r="3" fill="#111"/>`;
+  }
+  s += slot(690, 380, "Plek: De Klontjesreus");
+  // the road
+  s += `<path d="M60 560 L840 560" stroke="#111" stroke-width="3" stroke-dasharray="14 8"/>`;
+  s += `<text x="60" y="545" font-size="16">Söllingen → S-Bahn → Karlsruhe → Straatsburg → TGV → Parijs</text>`;
+  return s + `</svg>`;
+}
+function cafecombesMap() {
+  let s = `<svg class="full" viewBox="0 0 900 560" xmlns="http://www.w3.org/2000/svg" font-family="Georgia, serif">`;
+  const tun = "M40 90 L360 90 Q420 90 420 150 L420 250 Q420 310 480 310 L620 310";
+  s += `<path d="${tun}" stroke="#111" stroke-width="130" fill="none" stroke-linejoin="round"/><path d="${tun}" stroke="#fff" stroke-width="122" fill="none" stroke-linejoin="round"/>`;
+  // the Pieten's room at the end
+  s += `<rect x="600" y="200" width="270" height="250" rx="16" fill="#fff" stroke="#111" stroke-width="4"/><rect x="590" y="252" width="20" height="116" fill="#fff"/>`;
+  s += `<text x="735" y="235" font-size="20" font-weight="bold" text-anchor="middle">De Pieten</text>`;
+  for (const [x, y] of [[700, 420], [730, 420], [760, 420], [790, 420], [715, 395], [745, 395], [775, 395], [730, 370], [760, 370]]) s += icons.bag(x, y, 11);
+  s += `<circle cx="700" cy="300" r="34" fill="#fff" stroke="#111" stroke-width="2" stroke-dasharray="5 4"/><circle cx="790" cy="300" r="34" fill="#fff" stroke="#111" stroke-width="2" stroke-dasharray="5 4"/>`;
+  s += `<text x="745" y="352" font-size="13" text-anchor="middle">Piet 1 en Piet 2</text>`;
+  // bags stacked along the walls
+  for (let i = 0; i < 11; i++) s += icons.bag(60 + i * 28, 18, 10);
+  s += `<text x="50" y="96" font-size="17">← trap omhoog naar Parijs</text>`;
+  s += `<circle cx="320" cy="90" r="50" fill="#fff" stroke="#111" stroke-width="2" stroke-dasharray="6 5"/><text x="320" y="182" font-size="15" text-anchor="middle">Plek: De Muur van Zakken</text>`;
+  s += `<circle cx="420" cy="210" r="50" fill="#fff" stroke="#111" stroke-width="2" stroke-dasharray="6 5"/><text x="220" y="262" font-size="15" text-anchor="middle">Plek: De Koude Koffierivier</text>`;
+  s += `<path d="M300 256 L370 222" stroke="#111" stroke-width="1.5"/>`;
+  return s + `</svg>`;
+}
+function slot(x, y, label) {
+  return `<circle cx="${x}" cy="${y}" r="58" fill="#fff" stroke="#111" stroke-width="2" stroke-dasharray="6 5"/><text x="${x}" y="${y + 80}" font-size="15" text-anchor="middle">${label}</text>`;
+}
+function foeTokens() {
+  const big = (id, label) => `<div class="token"><svg viewBox="-40 -40 80 80">${icons[id](0, 0, 34)}</svg>${label}</div>`;
+  let s = `<div class="tokens">`;
+  for (const [id, f] of Object.entries(FOES)) s += big(id, `<b>${f.name}</b><br>${(f.any || f.all).map(elName).join(f.any ? " of " : " + ")}`);
+  s += big("piet", "<b>Piet 1</b>") + big("piet", "<b>Piet 2</b>");
+  s += big("trein", "<b>Team Decaf</b>") + big("trein", "<b>Team Caf</b>");
+  for (const el of Object.keys(ELEMENTS)) for (let k = 0; k < 2; k++) s += `<div class="token"><svg viewBox="-40 -40 80 80">${icons[el](0, 0, 30)}</svg><b>${elName(el)}</b>naam: ________</div>`;
+  return s + `</div>`;
+}
+function smallTokens() {
+  const one = (id, label) => `<div class="token"><svg viewBox="-30 -30 60 60">${icons[id](0, 0, 24)}</svg>${label}</div>`;
+  let s = `<div class="tokens">`;
+  for (let i = 0; i < 12; i++) s += one("bag", "koffie");
+  for (let i = 0; i < 8; i++) s += one("feather", "windveer");
+  return s + `</div>`;
+}
+function cardSheet() {
+  return `<div class="cards">${CARDS.map((c) => `<div class="card"><div class="k">Verrassing</div><div><div class="t">${c.t}</div><div class="d">${c.d}</div></div><div class="f">Doet {kind} het na? Dan een windveer.</div></div>`).join("")}</div>`;
+}
+function scriptSheet() {
+  const p = (who, text) => `<div class="who">${who}</div><div class="poem">${text}</div>`;
+  let s = `<div class="script">`;
+  for (const step of STORY) {
+    if (step.type === "poem") s += p(`${step.title}: ${step.reader}`, step.poem);
+    else if (step.type === "whisper") s += `<div class="who">{kind}, de wind</div><p>${step.say} Fluister: “${step.words}”</p>`;
+    else if (step.type === "travel") s += p(`Reis: ${PLACES[step.from].name} → ${PLACES[step.to].name}${step.noCard ? "" : " (verrassingskaart)"}`, step.poem);
+    else if (step.type === "foe") s += p(`${FOES[step.foe].name}: ${step.reader}`, step.poem);
+    else if (step.type === "pieten") {
+      s += PIETEN_1.map(([r, t]) => p(r, t)).join("") + `<p><b>${FACES}</b></p>` + PIETEN_2.map(([r, t]) => p(r, t)).join("");
+    } else if (step.type === "ontvanger") {
+      s += p("{d2} (de familie roept de rijmwoorden)", RECEIVER_POEM.map(([l, w], i) => `${l} … (${w})${i % 2 ? "!" : ","}`).join("\n"));
+      s += PIETEN_3.map(([r, t]) => p(r, t)).join("");
+    } else if (step.type === "end") s += p("Urban Social: {d1} (de barista)", END_POEM) + `<p><b>De twee echte pakjes voor {d2}.</b></p>`;
+  }
+  return s + `</div>`;
+}
+function renderPrint() {
+  const rules = `<ol class="rules">${rulesList().innerHTML}</ol>`;
+  $("print").innerHTML = fill([
+    sheet("De Koffiereis: spelregels", "Voor de spelleider. Speelduur ongeveer 30 minuten.", rules),
+    sheet("De wereldkaart", "", `<div class="mapwrap">${worldMap(null)}</div>`, true),
+    sheet("De Kanaaltunnel", "Team Decaf. Leg de Schuimslang en het Lek op hun plek.", tunnelMap(), true),
+    sheet("Karlsruhe en Straatsburg", "Team Caf. Leg de Waaierstad en de Klontjesreus op hun plek.", sollingenMap(), true),
+    sheet("Les Cafécombes", "De hele familie. Leg de Muur en de Rivier op hun plek, de Pieten aan het eind.", cafecombesMap(), true),
+    sheet("Monsters, puzzels, Pieten en krachten", "Uitknippen. Schrijf op elke kracht wie hem gekozen heeft.", foeTokens()),
+    sheet("Koffiezakken en windveren", "Uitknippen.", smallTokens()),
+    sheet("Verrassingskaarten", "Uitknippen, schudden, omgekeerd op een stapel.", cardSheet()),
+    sheet("Het voorleesboekje", "Wie leest wat, in volgorde.", scriptSheet(), false, true),
+  ].join(""));
+}
+
+// ---- tabs -----------------------------------------------------------------------------
+
+function namesForm() {
+  const box = $("names");
+  box.replaceChildren(h("h2", {}, "Wie is wie"), h("p", {}, "Deze namen blijven alleen in deze browser."));
+  for (const [k, label] of ROLES) {
+    const inp = h("input", { value: names[k] || "", style: "font:inherit;padding:4px;width:100%" });
+    inp.addEventListener("input", () => { names[k] = inp.value.trim(); localStorage.setItem("koffiereis-namen", JSON.stringify(names)); });
+    box.append(h("label", { style: "display:block;margin-top:10px" }, label), inp);
+  }
+}
+function show(which) {
+  $("names").classList.toggle("hidden", which !== "names");
+  $("tab-names").setAttribute("aria-pressed", which === "names");
+  if (which === "names") namesForm();
+  $("play").classList.toggle("hidden", which !== "play");
+  $("print").classList.toggle("hidden", which !== "print");
+  $("doprint").classList.toggle("hidden", which !== "print");
+  $("tab-play").setAttribute("aria-pressed", which === "play");
+  $("tab-print").setAttribute("aria-pressed", which === "print");
+  if (which === "print") renderPrint();
+}
+$("tab-play").addEventListener("click", () => show("play"));
+$("tab-print").addEventListener("click", () => show("print"));
+$("tab-names").addEventListener("click", () => show("names"));
+$("doprint").addEventListener("click", () => window.print());
+$("restart").addEventListener("click", () => { st = fresh(); show("play"); draw(); });
+$("tab-play").addEventListener("click", () => draw());
+st = fresh();
+draw();
+if (location.hash === "#print") show("print");
+</script>
+</body>
+</html>
