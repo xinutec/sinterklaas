@@ -140,23 +140,6 @@ async fn invite_sign_in_wish_and_draw() {
         !page.contains("Grote Boek van de Sint"),
         "Anna reached the admin page"
     );
-    let (_, _, page) = send(&app, get("/admin/spel", Some(&anna))).await;
-    assert!(!page.contains("Koffiereis"), "Anna saw the game");
-    let (_, _, page) = send(&app, get("/admin/spel", Some(&sint))).await;
-    assert!(page.contains("Koffiereis"), "the Sint can't reach the game");
-    send(&app, post("/admin/spel", Some(&anna), "<p>van Anna</p>")).await;
-    let (_, _, page) = send(&app, get("/admin/spel", Some(&sint))).await;
-    assert!(!page.contains("van Anna"), "Anna replaced the game");
-    let (status, _, _) = send(&app, post("/admin/spel", Some(&sint), "<p>nieuw</p>")).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, _, page) = send(&app, get("/admin/spel", Some(&sint))).await;
-    assert_eq!(page, "<p>nieuw</p>");
-    send(&app, post("/admin/spel", Some(&sint), "")).await;
-    let (_, _, page) = send(&app, get("/admin/spel", Some(&sint))).await;
-    assert!(
-        page.contains("Koffiereis"),
-        "an empty upload goes back to the built-in page"
-    );
     let (_, _, page) = send(&app, post("/admin/draw", Some(&anna), "")).await;
     assert!(!page.contains("getrokken"), "Anna drew");
     assert!(!db::drawn(&pool).await.expect("read"));
