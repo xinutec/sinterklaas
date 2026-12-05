@@ -51,7 +51,7 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/draw", post(draw))
         .route("/admin/reset-draw", post(reset_draw))
         .route("/admin/announce", post(announce))
-        .route("/admin/spel", get(spel))
+        .route("/admin/spel", get(spel).post(save_spel))
         .route("/healthz", get(|| async { "ok" }))
         .nest_service("/static", static_dir)
         .layer(middleware::from_fn_with_state(state.clone(), same_origin))
@@ -274,7 +274,22 @@ async fn spel(State(state): State<AppState>, jar: CookieJar) -> Page {
     if the_sint(&state, &jar).await?.is_none() {
         return Ok(Redirect::to("/").into_response());
     }
-    Ok(Html(include_str!("spel.html")).into_response())
+    let html = db::spel(&state.pool).await?;
+    Ok(Html(html.unwrap_or_else(|| include_str!("spel.html").into())).into_response())
+}
+
+/// A newer game page from the Sint, live at once; an empty body goes back to
+/// the built-in page.
+async fn save_spel(State(state): State<AppState>, jar: CookieJar, body: String) -> Page {
+    if the_sint(&state, &jar).await?.is_none() {
+        return Ok(Redirect::to("/").into_response());
+    }
+    if body.trim().is_empty() {
+        db::clear_spel(&state.pool).await?;
+    } else {
+        db::save_spel(&state.pool, &body).await?;
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[derive(Deserialize)]

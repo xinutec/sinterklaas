@@ -298,3 +298,29 @@ pub async fn receiver_of(pool: &MySqlPool, giver: u64) -> Result<Option<Person>>
     .fetch_optional(pool)
     .await?)
 }
+
+/// The game page the Sint last sent, if any.
+pub async fn spel(pool: &MySqlPool) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar("SELECT html FROM spel WHERE id = 1")
+        .fetch_optional(pool)
+        .await?)
+}
+
+/// Goes back to the game page built into the program.
+pub async fn clear_spel(pool: &MySqlPool) -> Result<()> {
+    sqlx::query("DELETE FROM spel").execute(pool).await?;
+    Ok(())
+}
+
+/// Keeps `html` as the game page.
+pub async fn save_spel(pool: &MySqlPool, html: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO spel (id, html, updated_at) VALUES (1, ?, ?) \
+         ON DUPLICATE KEY UPDATE html = VALUES(html), updated_at = VALUES(updated_at)",
+    )
+    .bind(html)
+    .bind(now())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
