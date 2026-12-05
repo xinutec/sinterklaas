@@ -112,7 +112,9 @@ const ROLES = [
   ["kind", "Het kind: de wind"],
 ];
 const names = JSON.parse(localStorage.getItem("koffiereis-namen") || "{}");
-const fill = (str) => String(str).replace(/\{(d1|d2|d3|c1|c2|c3|kind)\}/g, (_, k) => names[k] || ROLES.find((r) => r[0] === k)[1].split(": ").pop());
+const FALLBACK = { d1: "Speler 1", d2: "Speler 2", d3: "Speler 3", c1: "Speler 4", c2: "Speler 5", c3: "Speler 6", kind: "het kind" };
+const fill = (str) => String(str).replace(/\{(d1|d2|d3|c1|c2|c3|kind)\}/g, (_, k) => names[k] || FALLBACK[k]);
+const namesComplete = () => ROLES.every(([k]) => names[k]);
 const teamOf = (p) => (TEAMS.decaf.people.includes(p) ? "decaf" : "caf");
 const other = (t) => (t === "decaf" ? "caf" : "decaf");
 
@@ -350,7 +352,8 @@ function worldMap(state) {
   return s + `</svg>`;
 }
 function teamPawn(p, label, side) {
-  const x = p.x + side * 30, y = p === PLACES.sollingen ? p.y + 40 : p.y - 42;
+  const home = p === PLACES.sollingen;
+  const x = home ? p.x : p.x + side * 30, y = home ? p.y - 60 : p.y - 42;
   return `<g><rect x="${x - 34}" y="${y - 14}" width="68" height="26" rx="13" fill="#111"/><text x="${x}" y="${y + 4}" font-size="14" fill="#fff" text-anchor="middle">${label}</text></g>`;
 }
 
@@ -428,7 +431,8 @@ const SCENES = {
           sel.append(o);
         }
         sel.addEventListener("change", () => { st.elements[p] = sel.value; draw(); });
-        tbl.append(h("tr", {}, h("td", {}, p), h("td", {}, sel)));
+        const role = ROLES.find(([k]) => `{${k}}` === p)[1].split(": ")[1];
+        tbl.append(h("tr", {}, h("td", {}, h("b", {}, p), role ? h("div", { class: "step" }, role) : ""), h("td", {}, sel)));
       }
     }
     box.append(tbl);
@@ -703,6 +707,7 @@ function namesForm() {
     inp.addEventListener("input", () => { names[k] = inp.value.trim(); localStorage.setItem("koffiereis-namen", JSON.stringify(names)); });
     box.append(h("label", { style: "display:block;margin-top:10px" }, label), inp);
   }
+  box.append(h("p", {}, ""), btn("Klaar", () => { show("play"); draw(); }, true));
 }
 function show(which) {
   $("names").classList.toggle("hidden", which !== "names");
@@ -724,6 +729,7 @@ $("tab-play").addEventListener("click", () => draw());
 st = fresh();
 draw();
 if (location.hash === "#print") show("print");
+else if (!namesComplete()) show("names");
 </script>
 </body>
 </html>
